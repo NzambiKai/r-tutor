@@ -1,34 +1,46 @@
 {
-  "version": 2,
+  "version": 3,
   "words": [
-    { "word": "they", "tricky": "ey" },
+    { "word": "they", "tricky": "ey", "note": "They went to the park." },
     { "word": "their", "tricky": "eir", "note": "It is their dog." },
     { "word": "there", "tricky": "ere", "note": "Put it over there." },
-    { "word": "other", "tricky": "o" },
-    { "word": "these", "tricky": "ese" },
-    { "word": "could", "tricky": "oul" },
-    { "word": "would", "tricky": "oul" },
-    { "word": "should", "tricky": "oul" },
-    { "word": "water", "tricky": "a" },
-    { "word": "people", "tricky": "eo" },
-    { "word": "friends", "tricky": "ie" },
-    { "word": "every", "tricky": "er" }
+    { "word": "other", "tricky": "o", "note": "The other sock is missing." },
+    { "word": "these", "tricky": "ese", "note": "These shoes are mine." },
+    { "word": "could", "tricky": "oul", "note": "We could walk to school." },
+    { "word": "would", "tricky": "oul", "note": "I would like a drink." },
+    { "word": "should", "tricky": "oul", "note": "You should bring a hat." },
+    { "word": "water", "tricky": "a", "note": "Please pour the water." },
+    { "word": "people", "tricky": "eo", "note": "The people are waiting." },
+    { "word": "friends", "tricky": "ie", "note": "My friends came to play." },
+    { "word": "every", "tricky": "er", "note": "She reads every night." }
   ],
   "patterns": [
     {
       "note": "-tion says shun",
       "tricky": "tion",
-      "words": ["question", "station", "action"]
+      "words": [
+        { "word": "question", "sentence": "I asked a question." },
+        { "word": "station", "sentence": "We waited at the station." },
+        { "word": "action", "sentence": "That was a kind action." }
+      ]
     },
     {
       "note": "-ture says cher",
       "tricky": "ture",
-      "words": ["picture", "future", "nature"]
+      "words": [
+        { "word": "picture", "sentence": "Draw a picture of a dog." },
+        { "word": "future", "sentence": "In the future we can go." },
+        { "word": "nature", "sentence": "We looked at nature." }
+      ]
     },
     {
       "note": "apostrophe shows missing letters",
       "tricky": "'",
-      "words": ["didn't", "couldn't", "doesn't"]
+      "words": [
+        { "word": "didn't", "sentence": "I didn't catch the ball." },
+        { "word": "couldn't", "sentence": "I couldn't open the door." },
+        { "word": "doesn't", "sentence": "She doesn't like peas." }
+      ]
     }
   ]
 }

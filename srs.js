@@ -24,11 +24,66 @@ export function daysBetween(from, to) {
   return Math.max(0, Math.round((end - start) / 86400000));
 }
 
+export const SPEECH_RATE = 0.8;
+export const SPEECH_SLOW_RATE = 0.6;
+export const SPEECH_PITCH = 1;
+
+const NOVELTY_VOICES = [
+  "albert", "bad news", "bells", "boing", "bubbles", "cellos", "good news", "jester",
+  "organ", "superstar", "trinoids", "whisper", "wobble", "zarvox", "bahh", "fred",
+  "junior", "ralph",
+];
+
+function voiceLang(voice) {
+  return String((voice && voice.lang) || "").toLowerCase().replaceAll("_", "-");
+}
+
+function langRank(lang) {
+  if (lang.startsWith("en-au")) return 0;
+  if (lang.startsWith("en-gb")) return 1;
+  if (lang.startsWith("en-us")) return 2;
+  if (lang === "en" || lang.startsWith("en-")) return 3;
+  return 4;
+}
+
+function isNoveltyVoice(voice) {
+  const name = String((voice && voice.name) || "").toLowerCase().trim();
+  return NOVELTY_VOICES.some((item) => name === item || name.startsWith(`${item} `));
+}
+
+function isClearVoice(voice) {
+  const blob = `${(voice && voice.name) || ""} ${(voice && voice.voiceURI) || ""}`.toLowerCase();
+  return blob.includes("premium") || blob.includes("enhanced") || blob.includes("siri");
+}
+
+export function rankVoices(voices) {
+  const list = (Array.isArray(voices) ? voices : []).filter((voice) => voice && langRank(voiceLang(voice)) < 4);
+  return list
+    .map((voice, index) => ({ voice, index }))
+    .sort((a, b) => {
+      const novelty = Number(isNoveltyVoice(a.voice)) - Number(isNoveltyVoice(b.voice));
+      if (novelty) return novelty;
+      const lang = langRank(voiceLang(a.voice)) - langRank(voiceLang(b.voice));
+      if (lang) return lang;
+      const clear = Number(isClearVoice(b.voice)) - Number(isClearVoice(a.voice));
+      if (clear) return clear;
+      return a.index - b.index;
+    })
+    .map((item) => item.voice);
+}
+
 export function chooseVoice(voices) {
-  const list = Array.isArray(voices) ? voices : [];
-  const lang = (voice) => String(voice.lang || "").toLowerCase().replaceAll("_", "-");
-  const find = (prefix) => list.find((voice) => lang(voice).startsWith(prefix));
-  return find("en-au") || find("en-gb") || find("en-") || find("en") || null;
+  return rankVoices(voices)[0] || null;
+}
+
+export function speechParts(word, sentence, full) {
+  const spelling = String(word || "").trim();
+  if (!spelling) return [];
+  if (!full) return [spelling];
+  const line = String(sentence || "").trim();
+  if (!line) return [`${spelling}.`];
+  const phrase = /[.!?]$/.test(line) ? line : `${line}.`;
+  return [`${spelling}.`, phrase, `${spelling}.`];
 }
 
 export function canonicalSpelling(value) {
@@ -40,23 +95,26 @@ export function canonicalSpelling(value) {
 
 export function normaliseList(data) {
   const seen = new Set();
-  const add = (word, tricky, note) => {
+  const add = (word, tricky, note, sentence) => {
     const clean = canonicalSpelling(word);
     const mark = canonicalSpelling(tricky);
     if (!clean || /\s/.test(clean) || seen.has(clean)) return null;
     seen.add(clean);
-    return { word: clean, tricky: mark, note: String(note || "").trim() };
+    const hint = String(note || "").trim();
+    const spoken = String(sentence || "").trim() || hint;
+    return { word: clean, tricky: mark, note: hint, sentence: spoken };
   };
   const words = [];
   for (const entry of (data && data.words) || []) {
-    const item = add(entry.word, entry.tricky, entry.note);
+    const item = add(entry.word, entry.tricky, entry.note, entry.sentence);
     if (item) words.push(item);
   }
   const patterns = [];
   for (const pattern of (data && data.patterns) || []) {
     const group = [];
     for (const word of pattern.words || []) {
-      const item = add(word, pattern.tricky, pattern.note);
+      const entry = typeof word === "string" ? { word } : (word || {});
+      const item = add(entry.word, entry.tricky || pattern.tricky, pattern.note, entry.sentence);
       if (item) group.push(item);
     }
     if (group.length) {
