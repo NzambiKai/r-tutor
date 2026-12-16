@@ -12,7 +12,8 @@ The list is [`words.json`](words.json).
 
 - `word` — the spelling, in lowercase
 - `tricky` — the letters to show in bold and underlined, the first time they appear in the word
-- `note` — optional, shown on the Look screen
+- `note` — optional, shown on the Look screen. For an everyday word this is also the sentence the app says
+- `sentence` — optional on a pattern word, the sentence spoken for that word. The group's `note` still shows on the Look screen
 
 `patterns` are groups that share a spelling. Each group has `note`, `tricky`, and `words`. Every word in the group uses that tricky part and that note. The tricky letters need to appear in each word.
 
@@ -22,7 +23,7 @@ To add a word:
 { "word": "people", "tricky": "eo" }
 ```
 
-To add a word to a pattern, put it in that group's `words` list.
+To add a word to a pattern, put the spelling in that group's `words` list, or use `{ "word": "question", "sentence": "I asked a question." }`.
 
 Keep the file valid JSON: quotes around text, commas between items, and no comma after the last item. Use lowercase.
 
@@ -69,6 +70,12 @@ Status is `new`, `learning`, or `mastered`. A word spelled correctly on 3 separa
 Appearance is **Light**, **Dark**, or **Auto**, under the send button. Auto follows the iPad setting. The choice is saved on the device. Light is near-black text on off-white. Dark is off-white text on near-black.
 
 Reset progress, also on that screen, clears practice on this iPad only. It does not change the word list.
+
+## Voice
+
+The app says the word, then a short sentence that uses it, then the word again. Hear it again says only that word, a little slower. Weekly report has a Voice list and a Test button. It starts on the clearest voice it can find.
+
+Downloading an Enhanced or Premium English (Australia) voice on the iPad makes it much clearer. Open Settings, Accessibility, Spoken Content, Voices, and download one.
 
 ## Font
 

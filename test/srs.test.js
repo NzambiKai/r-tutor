@@ -11,9 +11,13 @@ import {
   localDate,
   normaliseList,
   pruneLog,
+  rankVoices,
   recordResult,
   reportStatus,
   selectSession,
+  SPEECH_RATE,
+  SPEECH_SLOW_RATE,
+  speechParts,
   shuffledTiles,
   splitWord,
   wordStatus,
@@ -62,16 +66,29 @@ test("splitWord marks the first tricky run", () => {
   assert.deepEqual(splitWord("water", "zz"), { before: "water", mark: "", after: "" });
 });
 
-test("chooseVoice prefers Australian, then British", () => {
+test("chooseVoice prefers a clear Australian voice and skips novelty voices", () => {
   const voices = [
-    { lang: "en-US", name: "Samantha" },
-    { lang: "en_GB", name: "Daniel" },
-    { lang: "en-AU", name: "Karen" },
+    { name: "Albert", lang: "en-US", voiceURI: "albert" },
+    { name: "Bad News", lang: "en-AU", voiceURI: "bad-news" },
+    { name: "Samantha (Premium)", lang: "en-US", voiceURI: "samantha-premium" },
+    { name: "Daniel", lang: "en_GB", voiceURI: "daniel" },
+    { name: "Karen", lang: "en-AU", voiceURI: "karen" },
+    { name: "Siri", lang: "en-GB", voiceURI: "com.apple.siri.en-GB" },
+    { name: "Lee", lang: "en-AU", voiceURI: "com.apple.voice.premium.en-AU.Lee" },
   ];
-  assert.equal(chooseVoice(voices).name, "Karen");
-  assert.equal(chooseVoice(voices.filter((voice) => voice.name !== "Karen")).name, "Daniel");
-  assert.equal(chooseVoice(voices.filter((voice) => voice.name === "Samantha")).name, "Samantha");
+  assert.equal(chooseVoice(voices).name, "Lee");
+  assert.deepEqual(rankVoices(voices).map((voice) => voice.name), [
+    "Lee", "Karen", "Siri", "Daniel", "Samantha (Premium)", "Bad News", "Albert",
+  ]);
+  assert.equal(chooseVoice(voices.filter((voice) => voice.lang !== "en-AU" && voice.name !== "Bad News")).name, "Siri");
+  assert.equal(chooseVoice([{ lang: "en-US", name: "Samantha" }]).name, "Samantha");
   assert.equal(chooseVoice([]), null);
+  assert.equal(chooseVoice([{ lang: "fr-FR", name: "Thomas" }]), null);
+  assert.deepEqual(speechParts("they", "They went to the park.", true), ["they.", "They went to the park.", "they."]);
+  assert.equal(speechParts("they", "They went to the park.", true).join(" "), "they. They went to the park. they.");
+  assert.deepEqual(speechParts("they", "They went to the park.", false), ["they"]);
+  assert.equal(SPEECH_RATE, 0.8);
+  assert.equal(SPEECH_SLOW_RATE, 0.6);
 });
 
 test("local dates and gaps", () => {
@@ -186,37 +203,40 @@ test("mastered words wait, then a short review is still offered", () => {
   assert.deepEqual(names(selectSession(list.slice(0, 2), mixed, "2026-12-16")), ["other", "they"]);
 });
 
-test("the shipped list matches the v2 words and patterns", () => {
+test("the shipped list matches the v3 words and patterns", () => {
   const data = JSON.parse(readFileSync(new URL("../words.json", import.meta.url), "utf8"));
   const words = normaliseList(data);
-  assert.equal(data.version, 2);
-  assert.equal(words.version, 2);
+  assert.equal(data.version, 3);
+  assert.equal(words.version, 3);
   assert.deepEqual(
-    words.all.map((word) => [word.word, word.tricky, word.note]),
+    words.all.map((word) => [word.word, word.tricky, word.note, word.sentence]),
     [
-      ["they", "ey", ""],
-      ["their", "eir", "It is their dog."],
-      ["there", "ere", "Put it over there."],
-      ["other", "o", ""],
-      ["these", "ese", ""],
-      ["could", "oul", ""],
-      ["would", "oul", ""],
-      ["should", "oul", ""],
-      ["water", "a", ""],
-      ["people", "eo", ""],
-      ["friends", "ie", ""],
-      ["every", "er", ""],
-      ["question", "tion", "-tion says shun"],
-      ["station", "tion", "-tion says shun"],
-      ["action", "tion", "-tion says shun"],
-      ["picture", "ture", "-ture says cher"],
-      ["future", "ture", "-ture says cher"],
-      ["nature", "ture", "-ture says cher"],
-      ["didn't", "'", "apostrophe shows missing letters"],
-      ["couldn't", "'", "apostrophe shows missing letters"],
-      ["doesn't", "'", "apostrophe shows missing letters"],
+      ["they", "ey", "They went to the park.", "They went to the park."],
+      ["their", "eir", "It is their dog.", "It is their dog."],
+      ["there", "ere", "Put it over there.", "Put it over there."],
+      ["other", "o", "The other sock is missing.", "The other sock is missing."],
+      ["these", "ese", "These shoes are mine.", "These shoes are mine."],
+      ["could", "oul", "We could walk to school.", "We could walk to school."],
+      ["would", "oul", "I would like a drink.", "I would like a drink."],
+      ["should", "oul", "You should bring a hat.", "You should bring a hat."],
+      ["water", "a", "Please pour the water.", "Please pour the water."],
+      ["people", "eo", "The people are waiting.", "The people are waiting."],
+      ["friends", "ie", "My friends came to play.", "My friends came to play."],
+      ["every", "er", "She reads every night.", "She reads every night."],
+      ["question", "tion", "-tion says shun", "I asked a question."],
+      ["station", "tion", "-tion says shun", "We waited at the station."],
+      ["action", "tion", "-tion says shun", "That was a kind action."],
+      ["picture", "ture", "-ture says cher", "Draw a picture of a dog."],
+      ["future", "ture", "-ture says cher", "In the future we can go."],
+      ["nature", "ture", "-ture says cher", "We looked at nature."],
+      ["didn't", "'", "apostrophe shows missing letters", "I didn't catch the ball."],
+      ["couldn't", "'", "apostrophe shows missing letters", "I couldn't open the door."],
+      ["doesn't", "'", "apostrophe shows missing letters", "She doesn't like peas."],
     ],
   );
+  for (const word of words.all) {
+    assert.ok(word.sentence.toLowerCase().includes(word.word), word.word);
+  }
   for (const word of words.all) assert.ok(word.word.includes(word.tricky), word.word);
   assert.deepEqual(
     words.patterns.map((pattern) => pattern.note),

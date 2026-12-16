@@ -5,16 +5,22 @@ import {
   canonicalSpelling,
   chooseVoice,
   localDate,
+  rankVoices,
   normaliseList,
   pruneLog,
   recordResult,
   selectSession,
   shuffledTiles,
+  SPEECH_PITCH,
+  SPEECH_RATE,
+  SPEECH_SLOW_RATE,
+  speechParts,
   splitWord,
 } from "./srs.js";
 
 const PROGRESS_KEY = "rtutor-progress";
 const THEME_KEY = "rtutor-theme";
+const VOICE_KEY = "rtutor-voice";
 const BUILD_PAUSE_MS = 400;
 
 const TICK = '<svg class="tick" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><path d="M10 25 L20 35 L38 14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"></path></svg>';
@@ -29,6 +35,11 @@ const state = {
   sessions: [],
   startedAt: 0,
   theme: "auto",
+  voiceId: "",
+  voices: [],
+  fullPlayed: false,
+  usedVoice: false,
+  voiceReplay: false,
   view: "home",
   session: [],
   index: 0,
@@ -63,6 +74,7 @@ init();
 
 async function init() {
   state.theme = loadTheme();
+  state.voiceId = loadVoice();
   applyTheme(state.theme);
   loadStore();
   primeVoices();
@@ -101,6 +113,7 @@ function onClick(event) {
   else if (action === "report") openReport();
   else if (action === "send") sendReport();
   else if (action === "back") closeReport();
+  else if (action === "test-voice") testVoice();
   else if (action === "reset-ask") {
     state.confirmReset = true;
     render();
@@ -131,6 +144,15 @@ function onInput(event) {
 
 function onChange(event) {
   const input = event.target;
+  if (input.name === "voice") {
+    state.voiceId = input.value || "";
+    try {
+      localStorage.setItem(VOICE_KEY, state.voiceId);
+    } catch (error) {
+      /* private mode */
+    }
+    return;
+  }
   if (input.name !== "theme") return;
   const value = input.value;
   if (value !== "light" && value !== "dark" && value !== "auto") return;
@@ -171,9 +193,13 @@ function beginWord() {
   state.revealWord = false;
   state.draft = "";
   state.lastChecked = "";
+  state.fullPlayed = false;
+  state.usedVoice = false;
+  state.voiceReplay = false;
   state.stamp += 1;
   render();
-  speak(current().word, markHeard);
+  state.fullPlayed = true;
+  speakWord(current(), "full", markHeard);
 }
 
 function markHeard() {
@@ -188,7 +214,9 @@ function hear() {
   const firstListen = state.step === "listen" && !state.heard;
   if (state.step === "listen") state.heard = true;
   if (firstListen) render();
-  speak(word.word);
+  const full = !state.fullPlayed;
+  state.fullPlayed = true;
+  speakWord(word, full ? "full" : "slow");
 }
 
 function next() {
@@ -264,7 +292,7 @@ function goToType() {
   state.revealWord = false;
   state.stamp += 1;
   render();
-  speak(current().word);
+  speakWord(current(), "word");
 }
 
 function checkDraft(value) {
@@ -474,7 +502,7 @@ function renderPractice() {
     (state.step === "type" && state.typeMisses > 0)
   );
   const wordBlock = showWord ? `<p class="word" lang="en-AU">${wordHtml(word.word, word.tricky)}</p>` : "";
-  const note = state.step === "look" && word.note ? `<p class="note">${escapeHtml(word.note)}</p>` : "";
+  const note = state.step === "look" ? lookNotes(word) : "";
   const hint = showHint ? `<p class="hint"><strong class="tricky">${escapeHtml(word.tricky)}</strong></p>` : "";
   return `
     <section class="practice" data-screen="${escapeHtml(state.step)}">
@@ -558,9 +586,35 @@ function renderReport() {
           <legend>Appearance</legend>
           <div class="choices">${themeChoices()}</div>
         </fieldset>
+        ${voicePicker()}
         ${resetBlock()}
       </div>
     </section>`;
+}
+
+function lookNotes(word) {
+  const lines = [];
+  if (word.note) lines.push(word.note);
+  if (word.sentence && word.sentence !== word.note) lines.push(word.sentence);
+  return lines.map((line) => `<p class="note">${escapeHtml(line)}</p>`).join("");
+}
+
+function voicePicker() {
+  const saved = state.voices.some((voice) => voiceId(voice) === state.voiceId);
+  const autoName = chooseVoice(state.voices);
+  const autoLabel = autoName ? `Auto · ${autoName.name}` : "Auto";
+  const options = [`<option value="">${escapeHtml(autoLabel)}</option>`];
+  for (const voice of state.voices) {
+    const id = voiceId(voice);
+    const picked = saved && id === state.voiceId ? "selected" : "";
+    options.push(`<option value="${escapeHtml(id)}" ${picked}>${escapeHtml(voiceLabel(voice))}</option>`);
+  }
+  return `
+    <div class="voice-picker">
+      <label for="voice">Voice</label>
+      <select id="voice" name="voice">${options.join("")}</select>
+      <button type="button" class="quiet" data-action="test-voice">Test</button>
+    </div>`;
 }
 
 function themeChoices() {
@@ -714,38 +768,104 @@ function saveProgress() {
 }
 
 function silence() {
+  activeUtterance = [];
   if (window.speechSynthesis) window.speechSynthesis.cancel();
 }
 
-function speak(text, onstart) {
+function speakWord(word, mode, onstart) {
+  if (!word) {
+    if (onstart) onstart();
+    return;
+  }
+  const full = mode === "full";
+  const sentence = full ? (word.sentence || word.note || "") : "";
+  const parts = speechParts(word.word, sentence, full);
+  const rate = mode === "slow" ? SPEECH_SLOW_RATE : SPEECH_RATE;
+  speakParts(parts, rate, onstart);
+}
+
+function testVoice() {
+  speakParts(speechParts("they", "They went to the park.", true), SPEECH_RATE);
+}
+
+function speakParts(parts, rate, onstart) {
   const synth = window.speechSynthesis;
-  if (!synth || !text) return;
+  if (!synth || !parts.length) {
+    if (onstart) onstart();
+    return;
+  }
   try {
-    const utterance = new SpeechSynthesisUtterance(text);
-    activeUtterance = utterance;
-    const voice = chooseVoice(synth.getVoices());
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-    } else {
-      utterance.lang = "en-AU";
-    }
-    utterance.rate = 0.8;
-    utterance.onerror = () => {};
-    if (onstart) utterance.onstart = onstart;
+    const voice = activeVoice();
+    state.usedVoice = !!voice;
+    const kept = [];
     // Called in the same turn as a tap so iPad Safari is allowed to speak.
     synth.cancel();
-    synth.resume();
-    synth.speak(utterance);
+    if (typeof synth.resume === "function") synth.resume();
+    parts.forEach((text, index) => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      kept.push(utterance);
+      utterance.rate = rate;
+      utterance.pitch = SPEECH_PITCH;
+      if (voice) {
+        try {
+          utterance.voice = voice;
+        } catch (error) {
+          /* a saved voice can be missing after a system update */
+        }
+        utterance.lang = voice.lang || "en-AU";
+      } else {
+        utterance.lang = "en-AU";
+      }
+      utterance.onerror = () => {};
+      if (index === 0 && onstart) utterance.onstart = onstart;
+      synth.speak(utterance);
+    });
+    activeUtterance = kept;
   } catch (error) {
-    /* speech is optional */
+    if (onstart) onstart();
+  }
+}
+
+function activeVoice() {
+  if (state.voiceId) {
+    const saved = state.voices.find((voice) => voiceId(voice) === state.voiceId);
+    if (saved) return saved;
+  }
+  return chooseVoice(state.voices);
+}
+
+function voiceId(voice) {
+  return voice.voiceURI || `${voice.name || ""}|${voice.lang || ""}`;
+}
+
+function voiceLabel(voice) {
+  const name = voice.name || "Voice";
+  const lang = String(voice.lang || "").replaceAll("_", "-");
+  return lang ? `${name}, ${lang}` : name;
+}
+
+function loadVoice() {
+  try {
+    return localStorage.getItem(VOICE_KEY) || "";
+  } catch (error) {
+    return "";
   }
 }
 
 function primeVoices() {
   const synth = window.speechSynthesis;
   if (!synth) return;
-  const refresh = () => synth.getVoices();
+  const refresh = () => {
+    const next = rankVoices(synth.getVoices());
+    const same = next.length === state.voices.length
+      && next.every((voice, index) => voiceId(voice) === voiceId(state.voices[index]));
+    state.voices = next;
+    if (!state.usedVoice && !state.voiceReplay && state.view === "practice" && state.step === "listen" && next.length && current()) {
+      state.voiceReplay = true;
+      speakWord(current(), "full", markHeard);
+    }
+    if (!same && state.view === "report") render();
+  };
   refresh();
   if (typeof synth.addEventListener === "function") synth.addEventListener("voiceschanged", refresh);
   else synth.onvoiceschanged = refresh;
