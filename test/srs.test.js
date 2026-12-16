@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   attemptIsCorrect,
   buildReport,
+  canonicalSpelling,
   chooseVoice,
   daysBetween,
   isMastered,
@@ -185,34 +186,61 @@ test("mastered words wait, then a short review is still offered", () => {
   assert.deepEqual(names(selectSession(list.slice(0, 2), mixed, "2026-12-16")), ["other", "they"]);
 });
 
-test("the shipped list matches the v1 words and patterns", () => {
+test("the shipped list matches the v2 words and patterns", () => {
   const data = JSON.parse(readFileSync(new URL("../words.json", import.meta.url), "utf8"));
   const words = normaliseList(data);
-  assert.equal(data.version, 1);
-  assert.equal(words.version, 1);
+  assert.equal(data.version, 2);
+  assert.equal(words.version, 2);
   assert.deepEqual(
     words.all.map((word) => [word.word, word.tricky, word.note]),
     [
       ["they", "ey", ""],
+      ["their", "eir", "It is their dog."],
+      ["there", "ere", "Put it over there."],
       ["other", "o", ""],
-      ["water", "a", ""],
+      ["these", "ese", ""],
       ["could", "oul", ""],
       ["would", "oul", ""],
       ["should", "oul", ""],
-      ["these", "ese", ""],
-      ["called", "ll", ""],
-      ["found", "ou", ""],
-      ["because", "au", ""],
+      ["water", "a", ""],
+      ["people", "eo", ""],
+      ["friends", "ie", ""],
+      ["every", "er", ""],
       ["question", "tion", "-tion says shun"],
       ["station", "tion", "-tion says shun"],
       ["action", "tion", "-tion says shun"],
       ["picture", "ture", "-ture says cher"],
       ["future", "ture", "-ture says cher"],
       ["nature", "ture", "-ture says cher"],
+      ["didn't", "'", "apostrophe shows missing letters"],
+      ["couldn't", "'", "apostrophe shows missing letters"],
+      ["doesn't", "'", "apostrophe shows missing letters"],
     ],
   );
   for (const word of words.all) assert.ok(word.word.includes(word.tricky), word.word);
-  assert.deepEqual(words.patterns.map((pattern) => pattern.note), ["-tion says shun", "-ture says cher"]);
+  assert.deepEqual(
+    words.patterns.map((pattern) => pattern.note),
+    ["-tion says shun", "-ture says cher", "apostrophe shows missing letters"],
+  );
+  assert.equal(words.all.some((word) => word.word === "called"), false);
+});
+
+test("a curly apostrophe counts as the straight one", () => {
+  assert.equal(canonicalSpelling("Didn\u2019t"), "didn't");
+  assert.equal(canonicalSpelling(" couldn\u2018t "), "couldn't");
+  const list = normaliseList({
+    patterns: [{
+      note: "apostrophe shows missing letters",
+      tricky: "\u2019",
+      words: ["doesn\u2019t"],
+    }],
+  });
+  assert.equal(list.all[0].word, "doesn't");
+  assert.equal(list.all[0].tricky, "'");
+  assert.ok(list.all[0].word.includes("'"));
+  const tiles = shuffledTiles("didn't", () => 0.5);
+  assert.deepEqual(tiles.map((tile) => tile.letter).sort(), ["'", "d", "d", "i", "n", "t"]);
+  assert.equal(new Set(tiles.map((tile) => tile.id)).size, tiles.length);
 });
 
 test("the weekly report is compact and keeps history for words no longer listed", () => {

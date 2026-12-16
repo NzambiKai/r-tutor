@@ -2,6 +2,7 @@ import {
   APP_VERSION,
   attemptIsCorrect,
   buildReport,
+  canonicalSpelling,
   chooseVoice,
   localDate,
   normaliseList,
@@ -118,12 +119,14 @@ function onSubmit(event) {
 function onInput(event) {
   const input = event.target;
   if (input.id !== "spell-input") return;
-  const lower = input.value.toLowerCase();
-  if (lower === input.value) return;
+  const next = canonicalSpelling(input.value);
+  if (next === input.value) return;
   const start = input.selectionStart;
   const end = input.selectionEnd;
-  input.value = lower;
-  if (start !== null && end !== null) input.setSelectionRange(start, end);
+  input.value = next;
+  if (start !== null && end !== null) {
+    input.setSelectionRange(Math.min(start, next.length), Math.min(end, next.length));
+  }
 }
 
 function onChange(event) {
@@ -266,7 +269,7 @@ function goToType() {
 
 function checkDraft(value) {
   if (state.step !== "type") return;
-  const typed = String(value || "").trim().toLowerCase();
+  const typed = canonicalSpelling(value);
   state.draft = typed;
   if (!typed) {
     render();
