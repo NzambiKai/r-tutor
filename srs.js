@@ -31,11 +31,18 @@ export function chooseVoice(voices) {
   return find("en-au") || find("en-gb") || find("en-") || find("en") || null;
 }
 
+export function canonicalSpelling(value) {
+  return String(value || "")
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
+    .toLowerCase()
+    .trim();
+}
+
 export function normaliseList(data) {
   const seen = new Set();
   const add = (word, tricky, note) => {
-    const clean = String(word || "").trim().toLowerCase();
-    const mark = String(tricky || "").trim().toLowerCase();
+    const clean = canonicalSpelling(word);
+    const mark = canonicalSpelling(tricky);
     if (!clean || /\s/.test(clean) || seen.has(clean)) return null;
     seen.add(clean);
     return { word: clean, tricky: mark, note: String(note || "").trim() };

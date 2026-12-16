@@ -1,16 +1,18 @@
 {
-  "version": 1,
+  "version": 2,
   "words": [
     { "word": "they", "tricky": "ey" },
+    { "word": "their", "tricky": "eir", "note": "It is their dog." },
+    { "word": "there", "tricky": "ere", "note": "Put it over there." },
     { "word": "other", "tricky": "o" },
-    { "word": "water", "tricky": "a" },
+    { "word": "these", "tricky": "ese" },
     { "word": "could", "tricky": "oul" },
     { "word": "would", "tricky": "oul" },
     { "word": "should", "tricky": "oul" },
-    { "word": "these", "tricky": "ese" },
-    { "word": "called", "tricky": "ll" },
-    { "word": "found", "tricky": "ou" },
-    { "word": "because", "tricky": "au" }
+    { "word": "water", "tricky": "a" },
+    { "word": "people", "tricky": "eo" },
+    { "word": "friends", "tricky": "ie" },
+    { "word": "every", "tricky": "er" }
   ],
   "patterns": [
     {
@@ -22,6 +24,11 @@
       "note": "-ture says cher",
       "tricky": "ture",
       "words": ["picture", "future", "nature"]
+    },
+    {
+      "note": "apostrophe shows missing letters",
+      "tricky": "'",
+      "words": ["didn't", "couldn't", "doesn't"]
     }
   ]
 }
