@@ -1,0 +1,26 @@
+{
+  "words": [
+    { "word": "they", "tricky": "ey" },
+    { "word": "other", "tricky": "o" },
+    { "word": "water", "tricky": "a" },
+    { "word": "could", "tricky": "oul" },
+    { "word": "would", "tricky": "oul" },
+    { "word": "should", "tricky": "oul" },
+    { "word": "these", "tricky": "ese" },
+    { "word": "called", "tricky": "ll" },
+    { "word": "found", "tricky": "ou" },
+    { "word": "because", "tricky": "au" }
+  ],
+  "patterns": [
+    {
+      "note": "-tion says shun",
+      "tricky": "tion",
+      "words": ["question", "station", "action"]
+    },
+    {
+      "note": "-ture says cher",
+      "tricky": "ture",
+      "words": ["picture", "future", "nature"]
+    }
+  ]
+}
