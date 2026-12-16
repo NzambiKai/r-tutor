@@ -1,4 +1,4 @@
-const CACHE = "spelling-v1";
+const CACHE = "spelling-v2";
 
 const ASSETS = [
   "./index.html",
@@ -69,11 +69,12 @@ async function cacheFirst(request) {
 async function networkFirst(request) {
   const cache = await caches.open(CACHE);
   try {
-    const response = await fetch(request);
-    if (response.ok) cache.put(request, response.clone());
+    const response = await fetch(new Request(request.url, { cache: "reload" }));
+    if (response.ok) await cache.put(request, response.clone());
     return response;
   } catch (error) {
-    const cached = await cache.match(request, { ignoreSearch: true });
+    const cached = await cache.match(request, { ignoreSearch: true })
+      || await cache.match("./words.json");
     if (cached) return cached;
     throw error;
   }

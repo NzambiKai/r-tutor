@@ -3,12 +3,15 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   attemptIsCorrect,
+  buildReport,
   chooseVoice,
   daysBetween,
   isMastered,
   localDate,
   normaliseList,
+  pruneLog,
   recordResult,
+  reportStatus,
   selectSession,
   shuffledTiles,
   splitWord,
@@ -25,7 +28,7 @@ const list = normaliseList({
     { word: "should", tricky: "oul" },
     { word: "these", tricky: "ese" },
   ],
-});
+}).all;
 
 test("normaliseList lowercases, drops blanks, and keeps file order", () => {
   const words = normaliseList({
@@ -40,14 +43,14 @@ test("normaliseList lowercases, drops blanks, and keeps file order", () => {
       { note: "-ture says cher", tricky: "ture", words: ["picture"] },
     ],
   });
-  assert.deepEqual(words.map((word) => word.word), ["they", "question", "station", "picture"]);
-  assert.equal(words[0].tricky, "ey");
-  assert.equal(words[0].note, "");
-  assert.equal(words[1].tricky, "que");
-  assert.equal(words[1].note, "own note");
-  assert.equal(words[2].tricky, "tion");
-  assert.equal(words[2].note, "-tion says shun");
-  assert.deepEqual(normaliseList(null), []);
+  assert.deepEqual(words.all.map((word) => word.word), ["they", "question", "station", "picture"]);
+  assert.equal(words.all[0].tricky, "ey");
+  assert.equal(words.all[0].note, "");
+  assert.equal(words.all[1].tricky, "que");
+  assert.equal(words.all[1].note, "own note");
+  assert.equal(words.patterns[0].words[0].tricky, "tion");
+  assert.equal(words.patterns[0].note, "-tion says shun");
+  assert.deepEqual(normaliseList(null).all, []);
 });
 
 test("splitWord marks the first tricky run", () => {
@@ -185,8 +188,10 @@ test("mastered words wait, then a short review is still offered", () => {
 test("the shipped list matches the v1 words and patterns", () => {
   const data = JSON.parse(readFileSync(new URL("../words.json", import.meta.url), "utf8"));
   const words = normaliseList(data);
+  assert.equal(data.version, 1);
+  assert.equal(words.version, 1);
   assert.deepEqual(
-    words.map((word) => [word.word, word.tricky, word.note]),
+    words.all.map((word) => [word.word, word.tricky, word.note]),
     [
       ["they", "ey", ""],
       ["other", "o", ""],
@@ -206,7 +211,81 @@ test("the shipped list matches the v1 words and patterns", () => {
       ["nature", "ture", "-ture says cher"],
     ],
   );
-  for (const word of words) assert.ok(word.word.includes(word.tricky), word.word);
+  for (const word of words.all) assert.ok(word.word.includes(word.tricky), word.word);
+  assert.deepEqual(words.patterns.map((pattern) => pattern.note), ["-tion says shun", "-ture says cher"]);
+});
+
+test("the weekly report is compact and keeps history for words no longer listed", () => {
+  const catalogue = normaliseList({
+    version: 1,
+    words: [
+      { word: "they", tricky: "ey" },
+      { word: "other", tricky: "o" },
+      { word: "water", tricky: "a" },
+    ],
+    patterns: [
+      { note: "-tion says shun", tricky: "tion", words: ["question", "station"] },
+    ],
+  });
+  const progress = {
+    they: { correctDates: ["2026-12-10", "2026-12-16"], lastResult: "wrong", lastDate: "2026-12-16", wrongStreak: 1 },
+    other: { correctDates: ["2026-12-01", "2026-12-08", "2026-12-15"], lastResult: "right", lastDate: "2026-12-15", wrongStreak: 0 },
+    question: { correctDates: ["2026-12-16"], lastResult: "wrong", lastDate: "2026-12-16", wrongStreak: 1 },
+    retired: { correctDates: ["2026-12-01"], lastResult: "right", lastDate: "2026-12-01", wrongStreak: 0 },
+  };
+  const attempts = [
+    { date: "2026-12-16", word: "they", step: "build", correct: false, tiles: "yeht" },
+    { date: "2026-12-16", word: "they", step: "type", correct: false, typed: "thay" },
+    { date: "2026-12-16", word: "they", step: "type", correct: false, typed: "thai" },
+    { date: "2026-12-16", word: "they", step: "score", correct: false },
+    { date: "2026-12-15", word: "they", step: "score", correct: true },
+    { date: "2026-12-15", word: "other", step: "score", correct: true },
+    { date: "2026-12-16", word: "question", step: "type", correct: false, typed: "qestion" },
+    { date: "2026-12-16", word: "question", step: "score", correct: false },
+    { date: "2026-10-01", word: "they", step: "type", correct: false, typed: "ancient" },
+  ];
+  const sessions = [
+    { date: "2026-12-15", ms: 8 * 60000 },
+    { date: "2026-12-16", ms: 6 * 60000 },
+    { date: "2026-10-01", ms: 60000 },
+  ];
+  const report = buildReport({
+    list: catalogue,
+    progress,
+    attempts,
+    sessions,
+    today: "2026-12-16",
+    appVersion: "1",
+  });
+  assert.equal(report, [
+    "r-tutor weekly report",
+    "app version 1",
+    "list version 1",
+    "range 2026-12-10 to 2026-12-16",
+    "days practised 2",
+    "sessions 2026-12-15:1 2026-12-16:1",
+    "time 14m",
+    "",
+    "words",
+    "they | learning | 1/2 | 2 | thay, thai",
+    "other | mastered | 1/1 | 3 |",
+    "water | new | 0/0 | 0 | not practised",
+    "",
+    "-tion says shun",
+    "question | learning | 0/1 | 1 | qestion",
+    "station | new | 0/0 | 0 | not practised",
+    "",
+  ].join("\n"));
+  assert.equal(report.includes("retired"), false);
+  assert.equal(report.includes("ancient"), false);
+  assert.equal(progress.retired.lastDate, "2026-12-01");
+  assert.equal(reportStatus(null), "new");
+  assert.equal(reportStatus(progress.they), "learning");
+  assert.equal(reportStatus(progress.other), "mastered");
+  const pruned = pruneLog(attempts, sessions, "2026-12-16");
+  assert.equal(pruned.attempts.some((item) => item.typed === "ancient"), false);
+  assert.equal(pruned.attempts.some((item) => item.tiles === "yeht"), true);
+  assert.equal(pruned.sessions.some((item) => item.date === "2026-10-01"), false);
 });
 
 test("tiles use each letter once and avoid the solved order", () => {

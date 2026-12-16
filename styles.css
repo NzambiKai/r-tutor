@@ -194,7 +194,7 @@ h1 {
 
 .home,
 .practice,
-.grownups {
+.report {
   min-height: 100vh;
   min-height: 100dvh;
 }
@@ -395,33 +395,67 @@ input:-webkit-autofill {
   color: var(--bg);
 }
 
-.grownups {
-  display: flex;
-  justify-content: center;
-  padding: calc(env(safe-area-inset-top) + 1.25rem) 1.5rem calc(env(safe-area-inset-bottom) + 2.5rem);
-}
-
-.sheet {
-  width: min(100%, 34rem);
+.report {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 1.75rem;
+  padding: calc(env(safe-area-inset-top) + 1.25rem) 1.5rem calc(env(safe-area-inset-bottom) + 2rem);
 }
 
-.sheet h1 {
+.report-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  width: 100%;
+}
+
+.report h1 {
   font-size: clamp(1.75rem, 4vw, 2.15rem);
-  text-align: left;
+  margin-bottom: 0.75rem;
 }
 
-.sheet > button.quiet,
-.reset button.quiet {
+.report .back {
   align-self: flex-start;
 }
 
-.sheet .explain {
-  text-align: left;
+.copied {
+  margin: 0;
   font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.appearance-small {
+  width: min(100%, 18rem);
+  margin-top: 1.75rem;
+  gap: 0.55rem;
+}
+
+.appearance-small legend {
+  font-size: 1rem;
+  text-align: center;
+}
+
+.appearance-small .choice {
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+
+.report .reset {
+  align-items: center;
+}
+
+.report .reset .explain {
+  text-align: center;
+}
+
+.report .report-main > button.quiet,
+.report .reset button.quiet {
+  align-self: center;
+  min-height: 2.75rem;
+  font-size: 1rem;
 }
 
 .appearance {
@@ -467,34 +501,6 @@ input:-webkit-autofill {
 .choice:has(input:checked) {
   background: var(--fg);
   color: var(--bg);
-}
-
-.word-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.word-list li {
-  display: grid;
-  grid-template-columns: minmax(7rem, auto) 1fr;
-  gap: 0.75rem 1.25rem;
-  align-items: baseline;
-  padding: 0.85rem 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 1.2rem;
-  letter-spacing: 0.04em;
-  line-height: 1.45;
-}
-
-.spell {
-  letter-spacing: 0.06em;
-}
-
-.status {
-  text-align: right;
-  font-size: 1.02rem;
-  letter-spacing: 0.02em;
 }
 
 .reset {

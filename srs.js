@@ -32,24 +32,41 @@ export function chooseVoice(voices) {
 }
 
 export function normaliseList(data) {
-  const items = [];
   const seen = new Set();
   const add = (word, tricky, note) => {
     const clean = String(word || "").trim().toLowerCase();
     const mark = String(tricky || "").trim().toLowerCase();
-    if (!clean || /\s/.test(clean) || seen.has(clean)) return;
+    if (!clean || /\s/.test(clean) || seen.has(clean)) return null;
     seen.add(clean);
-    items.push({ word: clean, tricky: mark, note: String(note || "").trim() });
+    return { word: clean, tricky: mark, note: String(note || "").trim() };
   };
+  const words = [];
   for (const entry of (data && data.words) || []) {
-    add(entry.word, entry.tricky, entry.note);
+    const item = add(entry.word, entry.tricky, entry.note);
+    if (item) words.push(item);
   }
+  const patterns = [];
   for (const pattern of (data && data.patterns) || []) {
+    const group = [];
     for (const word of pattern.words || []) {
-      add(word, pattern.tricky, pattern.note);
+      const item = add(word, pattern.tricky, pattern.note);
+      if (item) group.push(item);
+    }
+    if (group.length) {
+      patterns.push({
+        note: String((pattern && pattern.note) || "").trim(),
+        tricky: String((pattern && pattern.tricky) || "").trim().toLowerCase(),
+        words: group,
+      });
     }
   }
-  return items;
+  const version = Number(data && data.version);
+  return {
+    version: Number.isFinite(version) && version > 0 ? version : 0,
+    words,
+    patterns,
+    all: words.concat(patterns.flatMap((pattern) => pattern.words)),
+  };
 }
 
 export function splitWord(word, tricky) {
@@ -128,6 +145,116 @@ export function selectSession(words, progress, today, limit = SESSION_LIMIT) {
     return aToday - bToday || b.days - a.days || a.index - b.index;
   });
   return waiting.slice(0, Math.min(EXTRA_LIMIT, waiting.length)).map((item) => item.word);
+}
+
+export const APP_VERSION = "1";
+export const HISTORY_DAYS = 56;
+export const REPORT_DAYS = 7;
+
+export function shiftDate(iso, days) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  if (!match) return "";
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  date.setUTCDate(date.getUTCDate() + days);
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function reportStatus(entry) {
+  if (!entry || !entry.lastDate) return "new";
+  return isMastered(entry) ? "mastered" : "learning";
+}
+
+function cleanText(value) {
+  return String(value || "").toLowerCase().replace(/[|\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+}
+
+export function sanitiseAttempt(item) {
+  if (!item || typeof item.word !== "string") return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(item.date || "")) return null;
+  if (item.step !== "build" && item.step !== "type" && item.step !== "score") return null;
+  const attempt = {
+    date: item.date,
+    word: item.word,
+    step: item.step,
+    correct: !!item.correct,
+  };
+  if (item.step === "type" && !item.correct) {
+    const typed = cleanText(item.typed);
+    if (typed) attempt.typed = typed;
+  }
+  if (item.step === "build" && !item.correct) {
+    const tiles = cleanText(item.tiles);
+    if (tiles) attempt.tiles = tiles;
+  }
+  return attempt;
+}
+
+export function pruneLog(attempts, sessions, today) {
+  const keep = (date) => /^\d{4}-\d{2}-\d{2}$/.test(date || "") && daysBetween(date, today) <= HISTORY_DAYS;
+  return {
+    attempts: (attempts || []).map(sanitiseAttempt).filter((item) => item && keep(item.date)),
+    sessions: (sessions || []).filter((item) => item && keep(item.date)).map((item) => ({
+      date: item.date,
+      ms: Math.max(0, Math.round(Number(item.ms) || 0)),
+    })),
+  };
+}
+
+function wordLine(word, progress, weekAttempts) {
+  const entry = progress && progress[word.word];
+  const mine = weekAttempts.filter((item) => item.word === word.word);
+  const scores = mine.filter((item) => item.step === "score");
+  const correct = scores.filter((item) => item.correct).length;
+  const wrongs = mine
+    .filter((item) => item.step === "type" && !item.correct && item.typed)
+    .map((item) => item.typed);
+  const daysCorrect = entry && Array.isArray(entry.correctDates) ? entry.correctDates.length : 0;
+  const base = `${word.word} | ${reportStatus(entry)} | ${correct}/${scores.length} | ${daysCorrect}`;
+  if (mine.length === 0) return `${base} | not practised`;
+  return wrongs.length ? `${base} | ${wrongs.join(", ")}` : `${base} |`;
+}
+
+export function buildReport({ list, progress, attempts, sessions, today, appVersion = APP_VERSION }) {
+  const safeList = list && list.all ? list : { version: 0, words: [], patterns: [], all: [] };
+  const weekStart = shiftDate(today, -(REPORT_DAYS - 1));
+  const inWeek = (date) => date >= weekStart && date <= today;
+  const weekAttempts = (attempts || []).map(sanitiseAttempt).filter((item) => item && inWeek(item.date));
+  const weekSessions = (sessions || []).filter((item) => item && inWeek(item.date));
+  const daySet = new Set();
+  const sessionCounts = new Map();
+  let totalMs = 0;
+  for (const session of weekSessions) {
+    daySet.add(session.date);
+    sessionCounts.set(session.date, (sessionCounts.get(session.date) || 0) + 1);
+    totalMs += Math.max(0, Math.round(Number(session.ms) || 0));
+  }
+  for (const attempt of weekAttempts) daySet.add(attempt.date);
+  const days = [...daySet].sort();
+  for (const date of days) {
+    if (!sessionCounts.has(date)) sessionCounts.set(date, 1);
+  }
+  const minutes = totalMs <= 0 ? 0 : Math.max(1, Math.round(totalMs / 60000));
+  const lines = [
+    "r-tutor weekly report",
+    `app version ${appVersion}`,
+    `list version ${safeList.version || 0}`,
+    `range ${weekStart} to ${today}`,
+    `days practised ${days.length}`,
+    `sessions ${days.length ? days.map((date) => `${date}:${sessionCounts.get(date)}`).join(" ") : "none"}`,
+    `time ${minutes}m`,
+    "",
+    "words",
+    ...safeList.words.map((word) => wordLine(word, progress, weekAttempts)),
+  ];
+  for (const pattern of safeList.patterns) {
+    lines.push("");
+    lines.push(pattern.note || pattern.tricky || "pattern");
+    for (const word of pattern.words) lines.push(wordLine(word, progress, weekAttempts));
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 export function shuffledTiles(word, random = Math.random) {

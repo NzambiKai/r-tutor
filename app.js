@@ -1,13 +1,15 @@
 import {
+  APP_VERSION,
   attemptIsCorrect,
+  buildReport,
   chooseVoice,
   localDate,
   normaliseList,
+  pruneLog,
   recordResult,
   selectSession,
   shuffledTiles,
   splitWord,
-  wordStatus,
 } from "./srs.js";
 
 const PROGRESS_KEY = "rtutor-progress";
@@ -19,8 +21,12 @@ const TICK = '<svg class="tick" viewBox="0 0 48 48" width="48" height="48" aria-
 const state = {
   ready: false,
   loadError: false,
+  list: emptyList(),
   words: [],
   progress: {},
+  attempts: [],
+  sessions: [],
+  startedAt: 0,
   theme: "auto",
   view: "home",
   session: [],
@@ -36,7 +42,13 @@ const state = {
   lastChecked: "",
   stamp: 0,
   confirmReset: false,
+  copied: false,
+  copyFailed: false,
 };
+
+function emptyList() {
+  return { version: 0, words: [], patterns: [], all: [] };
+}
 
 let activeUtterance = null;
 
@@ -51,13 +63,15 @@ init();
 async function init() {
   state.theme = loadTheme();
   applyTheme(state.theme);
-  state.progress = loadProgress();
+  loadStore();
   primeVoices();
   try {
-    const response = await fetch("words.json", { cache: "no-cache" });
+    const response = await fetch("words.json", { cache: "reload" });
     if (!response.ok) throw new Error("words");
-    state.words = normaliseList(await response.json());
+    state.list = normaliseList(await response.json());
+    state.words = state.list.all;
   } catch (error) {
+    state.list = emptyList();
     state.words = [];
     state.loadError = true;
   }
@@ -67,6 +81,9 @@ async function init() {
     if (state.theme === "auto") applyTheme("auto");
   });
   registerServiceWorker();
+  window.addEventListener("pagehide", () => {
+    if (state.startedAt) endSession();
+  });
 }
 
 function onClick(event) {
@@ -80,8 +97,9 @@ function onClick(event) {
   else if (action === "finish") finishSession();
   else if (action === "tile") placeTile(target.dataset.id);
   else if (action === "slot") removeSlot(target.dataset.index);
-  else if (action === "grownups") openGrownups();
-  else if (action === "back") closeGrownups();
+  else if (action === "report") openReport();
+  else if (action === "send") sendReport();
+  else if (action === "back") closeReport();
   else if (action === "reset-ask") {
     state.confirmReset = true;
     render();
@@ -127,11 +145,13 @@ function startSession() {
   state.session = selectSession(state.words, state.progress, localDate());
   state.index = 0;
   if (!state.session.length) return;
+  state.startedAt = Date.now();
   beginWord();
 }
 
 function beginWord() {
   if (state.index >= state.session.length) {
+    endSession();
     state.view = "done";
     state.step = "done";
     silence();
@@ -217,6 +237,7 @@ function placeTile(id) {
     }, BUILD_PAUSE_MS);
     return;
   }
+  logAttempt({ word: current().word, step: "build", correct: false, tiles: placedWord() });
   state.buildMisses += 1;
   state.revealWord = state.buildMisses >= 2;
   state.placed = [];
@@ -233,6 +254,7 @@ function removeSlot(index) {
 }
 
 function goToType() {
+  logAttempt({ word: current().word, step: "build", correct: true });
   state.step = "type";
   state.draft = "";
   state.lastChecked = "";
@@ -256,6 +278,7 @@ function checkDraft(value) {
   }
   if (typed === state.lastChecked) return;
   state.lastChecked = typed;
+  logAttempt({ word: current().word, step: "type", correct: false, typed });
   state.typeMisses += 1;
   state.revealWord = state.typeMisses >= 2;
   render();
@@ -266,7 +289,10 @@ function finishWord() {
   const word = current();
   state.step = "result";
   const correct = attemptIsCorrect(state.buildMisses, state.typeMisses);
-  state.progress[word.word] = recordResult(state.progress[word.word], correct, localDate());
+  const today = localDate();
+  logAttempt({ word: word.word, step: "type", correct: true });
+  logAttempt({ word: word.word, step: "score", correct });
+  state.progress[word.word] = recordResult(state.progress[word.word], correct, today);
   saveProgress();
   state.revealWord = false;
   state.stamp += 1;
@@ -274,6 +300,7 @@ function finishWord() {
 }
 
 function stop() {
+  endSession();
   silence();
   state.stamp += 1;
   state.view = "home";
@@ -290,25 +317,102 @@ function finishSession() {
   render();
 }
 
-function openGrownups() {
+function openReport() {
   silence();
   state.stamp += 1;
-  state.view = "grownups";
+  state.view = "report";
   state.confirmReset = false;
+  state.copied = false;
+  state.copyFailed = false;
   render();
 }
 
-function closeGrownups() {
+function closeReport() {
   state.view = "home";
   state.confirmReset = false;
+  state.copied = false;
+  state.copyFailed = false;
   render();
+}
+
+async function sendReport() {
+  const text = buildReport({
+    list: state.list,
+    progress: state.progress,
+    attempts: state.attempts,
+    sessions: state.sessions,
+    today: localDate(),
+    appVersion: APP_VERSION,
+  });
+  const showingNotice = state.copied || state.copyFailed;
+  state.copied = false;
+  state.copyFailed = false;
+  if (showingNotice) render();
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ text });
+      return;
+    } catch (error) {
+      if (error && error.name === "AbortError") return;
+    }
+  }
+  let copied = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch (error) {
+    copied = false;
+  }
+  if (!copied) copied = copyWithTextarea(text);
+  state.copied = copied;
+  state.copyFailed = !copied;
+  render();
+}
+
+function copyWithTextarea(text) {
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch (error) {
+    return false;
+  }
 }
 
 function resetProgress() {
   state.progress = {};
+  state.attempts = [];
+  state.sessions = [];
   state.confirmReset = false;
+  state.copied = false;
   saveProgress();
   render();
+}
+
+function endSession() {
+  if (!state.startedAt) return;
+  const ms = Date.now() - state.startedAt;
+  state.startedAt = 0;
+  const today = localDate();
+  state.sessions = pruneLog(state.attempts, state.sessions.concat({ date: today, ms }), today).sessions;
+  saveProgress();
+}
+
+function logAttempt(attempt) {
+  const today = localDate();
+  const pruned = pruneLog(state.attempts.concat({ ...attempt, date: today }), state.sessions, today);
+  state.attempts = pruned.attempts;
+  state.sessions = pruned.sessions;
+  saveProgress();
 }
 
 function render() {
@@ -328,7 +432,7 @@ function render() {
 function viewHtml() {
   if (state.view === "practice") return renderPractice();
   if (state.view === "done") return renderDone();
-  if (state.view === "grownups") return renderGrownups();
+  if (state.view === "report") return renderReport();
   return renderHome();
 }
 
@@ -352,7 +456,7 @@ function renderHome() {
         ${action}
       </div>
       <footer class="home-foot">
-        <button type="button" class="quiet" data-action="grownups">Grown-ups</button>
+        <button type="button" class="quiet" data-action="report">Weekly report</button>
       </footer>
     </section>`;
 }
@@ -436,24 +540,21 @@ function renderDone() {
     </section>`;
 }
 
-function renderGrownups() {
-  const rows = state.words.map((word) => {
-    const status = wordStatus(state.progress[word.word]);
-    return `<li><span class="spell">${wordHtml(word.word, word.tricky)}</span><span class="status">${escapeHtml(status)}</span></li>`;
-  }).join("");
-  const list = state.loadError
-    ? '<p class="explain">The word list could not be loaded.</p>'
-    : `<p class="explain">A word spelled correctly on 3 separate days counts as mastered.</p><ul class="word-list">${rows}</ul>`;
+function renderReport() {
+  const notice = state.copied
+    ? '<p class="copied" role="status">Copied</p>'
+    : (state.copyFailed ? '<p class="copied" role="status">Could not copy</p>' : "");
   return `
-    <section class="grownups" data-screen="grownups">
-      <div class="sheet">
-        <button type="button" class="quiet back" data-action="back">Back</button>
-        <h1>Grown-ups</h1>
-        <fieldset class="appearance">
+    <section class="report" data-screen="report">
+      <button type="button" class="quiet back" data-action="back">Back</button>
+      <div class="report-main">
+        <h1>Weekly report</h1>
+        <button type="button" class="primary" data-action="send">Send report</button>
+        ${notice}
+        <fieldset class="appearance appearance-small">
           <legend>Appearance</legend>
           <div class="choices">${themeChoices()}</div>
         </fieldset>
-        ${list}
         ${resetBlock()}
       </div>
     </section>`;
@@ -492,7 +593,7 @@ function promptText() {
 
 function liveText() {
   if (state.view === "home") return "Spelling";
-  if (state.view === "grownups") return "Grown-ups";
+  if (state.view === "report") return "Weekly report";
   if (state.view === "done") return "Done";
   const word = current();
   const prompt = promptText();
@@ -576,19 +677,34 @@ function applyTheme(theme) {
   if (bar) bar.setAttribute("content", dark ? "black" : "default");
 }
 
-function loadProgress() {
+function loadStore() {
   try {
     const parsed = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "");
-    if (!parsed || typeof parsed.words !== "object" || !parsed.words) return {};
-    return parsed.words;
+    const words = parsed && parsed.words && typeof parsed.words === "object" ? parsed.words : {};
+    const pruned = pruneLog(parsed && parsed.attempts, parsed && parsed.sessions, localDate());
+    state.progress = words;
+    state.attempts = pruned.attempts;
+    state.sessions = pruned.sessions;
+    return;
   } catch (error) {
-    return {};
+    /* private mode or bad data */
   }
+  state.progress = {};
+  state.attempts = [];
+  state.sessions = [];
 }
 
 function saveProgress() {
   try {
-    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, words: state.progress }));
+    const pruned = pruneLog(state.attempts, state.sessions, localDate());
+    state.attempts = pruned.attempts;
+    state.sessions = pruned.sessions;
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+      v: 2,
+      words: state.progress,
+      attempts: state.attempts,
+      sessions: state.sessions,
+    }));
   } catch (error) {
     /* private mode */
   }

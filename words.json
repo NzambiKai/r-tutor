@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "words": [
     { "word": "they", "tricky": "ey" },
     { "word": "other", "tricky": "o" },
