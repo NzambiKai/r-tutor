@@ -6,6 +6,9 @@ import {
   chooseVoice,
   localDate,
   rankVoices,
+  resolveSpeechVoice,
+  SYSTEM_VOICE_ID,
+  voiceKey,
   normaliseList,
   pruneLog,
   recordResult,
@@ -600,13 +603,17 @@ function lookNotes(word) {
 }
 
 function voicePicker() {
-  const saved = state.voices.some((voice) => voiceId(voice) === state.voiceId);
+  const systemPicked = state.voiceId === SYSTEM_VOICE_ID;
+  const saved = state.voices.some((voice) => voiceKey(voice) === state.voiceId);
   const autoName = chooseVoice(state.voices);
   const autoLabel = autoName ? `Auto · ${autoName.name}` : "Auto";
-  const options = [`<option value="">${escapeHtml(autoLabel)}</option>`];
+  const options = [
+    `<option value="">${escapeHtml(autoLabel)}</option>`,
+    `<option value="${SYSTEM_VOICE_ID}" ${systemPicked ? "selected" : ""}>Use iPad's voice (en-AU)</option>`,
+  ];
   for (const voice of state.voices) {
-    const id = voiceId(voice);
-    const picked = saved && id === state.voiceId ? "selected" : "";
+    const id = voiceKey(voice);
+    const picked = !systemPicked && saved && id === state.voiceId ? "selected" : "";
     options.push(`<option value="${escapeHtml(id)}" ${picked}>${escapeHtml(voiceLabel(voice))}</option>`);
   }
   return `
@@ -795,8 +802,8 @@ function speakParts(parts, rate, onstart) {
     return;
   }
   try {
-    const voice = activeVoice();
-    state.usedVoice = !!voice;
+    const choice = resolveSpeechVoice(state.voiceId, state.voices);
+    state.usedVoice = choice.system || !!choice.voice;
     const kept = [];
     // Called in the same turn as a tap so iPad Safari is allowed to speak.
     synth.cancel();
@@ -806,15 +813,15 @@ function speakParts(parts, rate, onstart) {
       kept.push(utterance);
       utterance.rate = rate;
       utterance.pitch = SPEECH_PITCH;
-      if (voice) {
+      if (choice.voice) {
         try {
-          utterance.voice = voice;
+          utterance.voice = choice.voice;
         } catch (error) {
           /* a saved voice can be missing after a system update */
         }
-        utterance.lang = voice.lang || "en-AU";
+        utterance.lang = choice.lang;
       } else {
-        utterance.lang = "en-AU";
+        utterance.lang = choice.lang;
       }
       utterance.onerror = () => {};
       if (index === 0 && onstart) utterance.onstart = onstart;
@@ -824,18 +831,6 @@ function speakParts(parts, rate, onstart) {
   } catch (error) {
     if (onstart) onstart();
   }
-}
-
-function activeVoice() {
-  if (state.voiceId) {
-    const saved = state.voices.find((voice) => voiceId(voice) === state.voiceId);
-    if (saved) return saved;
-  }
-  return chooseVoice(state.voices);
-}
-
-function voiceId(voice) {
-  return voice.voiceURI || `${voice.name || ""}|${voice.lang || ""}`;
 }
 
 function voiceLabel(voice) {
@@ -858,7 +853,7 @@ function primeVoices() {
   const refresh = () => {
     const next = rankVoices(synth.getVoices());
     const same = next.length === state.voices.length
-      && next.every((voice, index) => voiceId(voice) === voiceId(state.voices[index]));
+      && next.every((voice, index) => voiceKey(voice) === voiceKey(state.voices[index]));
     state.voices = next;
     if (!state.usedVoice && !state.voiceReplay && state.view === "practice" && state.step === "listen" && next.length && current()) {
       state.voiceReplay = true;
