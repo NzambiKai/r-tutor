@@ -13,6 +13,8 @@ import {
   pruneLog,
   rankVoices,
   recordResult,
+  resolveSpeechVoice,
+  SYSTEM_VOICE_ID,
   reportStatus,
   selectSession,
   SPEECH_RATE,
@@ -84,6 +86,26 @@ test("chooseVoice prefers a clear Australian voice and skips novelty voices", ()
   assert.equal(chooseVoice([{ lang: "en-US", name: "Samantha" }]).name, "Samantha");
   assert.equal(chooseVoice([]), null);
   assert.equal(chooseVoice([{ lang: "fr-FR", name: "Thomas" }]), null);
+});
+
+test("the iPad voice option leaves the voice unset and keeps en-AU", () => {
+  const voices = [
+    { name: "Karen", lang: "en-AU", voiceURI: "karen" },
+    { name: "Lee", lang: "en-AU", voiceURI: "com.apple.voice.premium.en-AU.Lee" },
+  ];
+  const chosen = resolveSpeechVoice(SYSTEM_VOICE_ID, voices);
+  assert.equal(chosen.system, true);
+  assert.equal(chosen.voice, null);
+  assert.equal(chosen.lang, "en-AU");
+  const empty = resolveSpeechVoice(SYSTEM_VOICE_ID, []);
+  assert.equal(empty.system, true);
+  assert.equal(empty.voice, null);
+  assert.equal(empty.lang, "en-AU");
+  const auto = resolveSpeechVoice("", voices);
+  assert.equal(auto.system, false);
+  assert.equal(auto.voice.name, "Lee");
+  const missing = resolveSpeechVoice("gone", voices);
+  assert.equal(missing.voice.name, "Lee");
   assert.deepEqual(speechParts("they", "They went to the park.", true), ["they.", "They went to the park.", "they."]);
   assert.equal(speechParts("they", "They went to the park.", true).join(" "), "they. They went to the park. they.");
   assert.deepEqual(speechParts("they", "They went to the park.", false), ["they"]);

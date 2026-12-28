@@ -75,7 +75,7 @@ Reset progress, also on that screen, clears practice on this iPad only. It does 
 
 The app says the word, then a short sentence that uses it, then the word again. Hear it again says only that word, a little slower. Weekly report has a Voice list and a Test button. It starts on the clearest voice it can find.
 
-Downloading an Enhanced or Premium English (Australia) voice on the iPad makes it much clearer. Open Settings, Accessibility, Spoken Content, Voices, and download one.
+Downloading an Enhanced or Premium English (Australia) voice on the iPad makes it much clearer. On newer iPadOS open Settings, Accessibility, Read & Speak, Voices. On older iPadOS that place is called Spoken Content. If a downloaded voice does not appear in the Voice list, choose Use iPad's voice (en-AU) and tap Test. Auto stays the starting choice.
 
 ## Font
 

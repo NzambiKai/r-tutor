@@ -76,6 +76,28 @@ export function chooseVoice(voices) {
   return rankVoices(voices)[0] || null;
 }
 
+export const SYSTEM_VOICE_ID = "system:en-AU";
+export const SYSTEM_VOICE_LANG = "en-AU";
+
+export function voiceKey(voice) {
+  if (!voice) return "";
+  return voice.voiceURI || `${voice.name || ""}|${voice.lang || ""}`;
+}
+
+export function resolveSpeechVoice(savedId, voices) {
+  if (savedId === SYSTEM_VOICE_ID) {
+    return { voice: null, lang: SYSTEM_VOICE_LANG, system: true };
+  }
+  const ranked = rankVoices(voices);
+  const saved = savedId ? ranked.find((voice) => voiceKey(voice) === savedId) : null;
+  const voice = saved || ranked[0] || null;
+  return {
+    voice,
+    lang: (voice && voice.lang) || SYSTEM_VOICE_LANG,
+    system: false,
+  };
+}
+
 export function speechParts(word, sentence, full) {
   const spelling = String(word || "").trim();
   if (!spelling) return [];
